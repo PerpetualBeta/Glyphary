@@ -4,6 +4,8 @@ Every glyph and emoji your Mac can show, in one grid. Tag the ones you use. Copy
 
 Glyphary draws the whole of Unicode 16.0.0 in any font you pick. The sidebar lists the 338 named blocks the standard defines, from Basic Latin to the last CJK extension. Pick a block and the grid on the right shows its full span, with the code point under each character and its Unicode name and category on hover. A second mode shows every emoji Apple Color Emoji can draw on this Mac. A third shows the characters you have tagged as favorites.
 
+![The Unicode view — the block sidebar with Basic Latin selected, and the block's characters in the grid, code point under each one](Documentation/screenshots/unicode-view.png)
+
 ## Requirements
 
 - macOS 14 (Sonoma) or later. Universal binary (Apple silicon and Intel).
