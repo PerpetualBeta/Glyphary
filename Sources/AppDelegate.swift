@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Actions
 
     @objc private func openAbout() {
-        JorvikAboutView.showWindow(appName: "Glyphary", repoName: "Glyphary", productPage: "utilities/glyphary")
+        JorvikAboutView.showWindow(appName: "Glyphary", repoName: "Glyphary", productPage: "apps/glyphary")
     }
 
     @objc func checkForUpdates(_ sender: Any?) {
