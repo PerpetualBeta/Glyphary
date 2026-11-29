@@ -3,7 +3,8 @@ import Foundation
 import GlypharyCore
 import Observation
 
-/// The state of the main window: which view is showing, what is searched,
+/// The state of the main window: which view is showing, which group is
+/// selected, what is searched, whether the control characters are shown,
 /// which font draws the grid, and what was just copied.
 @MainActor
 @Observable
@@ -16,15 +17,15 @@ final class GlypharyModel {
         var id: String { rawValue }
     }
 
-    /// The Basic Multilingual Plane, one page of 4,096 code points each.
-    static let unicodePageCount = 16
-    static let unicodePageSize: UInt32 = 0x1000
-
     /// The picker's name for the system font. The font's own family name on
     /// modern macOS is private (".AppleSystemUIFont") and is not in the
     /// available-families list, so the picker shows "System" and
     /// `FontCoverage.font` resolves it to `NSFont.systemFont`.
     static let systemFamily = "System"
+
+    /// The control characters are hidden by default; the toggle's choice is
+    /// remembered between launches.
+    private static let showControlsKey = "showControls"
 
     let table: UnicodeTable
     let store: GlypharyStore
@@ -40,15 +41,48 @@ final class GlypharyModel {
 
     var favorites: [SearchHit]
 
-    var mode: Mode = .unicode
+    var mode: Mode = .unicode {
+        didSet {
+            guard oldValue != mode else { return }
+            lastGroupID[oldValue] = selectedGroupID
+            let groups = self.groups
+            selectedGroupID = lastGroupID[mode].flatMap { id in
+                groups.first(where: { $0.id == id })?.id
+            } ?? groups.first?.id
+        }
+    }
     var search = ""
-    var currentPage = 0
+    /// The group selected in the sidebar, and where the grid shows it.
+    var selectedGroupID: String? {
+        didSet {
+            guard oldValue != selectedGroupID else { return }
+            rebuildCells()
+        }
+    }
+    /// Show or hide the control characters in the Unicode view. Off by
+    /// default, remembered between launches.
+    var showControls: Bool {
+        didSet {
+            guard oldValue != showControls else { return }
+            UserDefaults.standard.set(showControls, forKey: Self.showControlsKey)
+            rebuildCells()
+        }
+    }
     private(set) var fontFamily: String
     private(set) var glyphFont: NSFont
     var lastCopied: SearchHit?
+    /// The last selected group per mode, so switching views returns to the
+    /// group the view was on.
+    private var lastGroupID: [Mode: String] = [:]
 
-    /// The BMP code points the current font can draw. Recomputed on launch
-    /// and on every font change, never during a view update.
+    /// The cells the grid shows for the selected group. Rebuilt when the
+    /// selection, the mode, the control toggle or the favorites change, never
+    /// during a view update.
+    private(set) var visibleCells: [SearchHit] = []
+
+    /// The code points the current font can draw, across the whole of
+    /// Unicode. Recomputed on launch and on every font change, never during a
+    /// view update.
     private var coverage: Set<UInt32> = []
 
     init(table: UnicodeTable, store: GlypharyStore) {
@@ -68,33 +102,42 @@ final class GlypharyModel {
         let available = NSFontManager.shared.availableFontFamilies.sorted()
         self.fontFamilies = available.contains(Self.systemFamily) ? available : [Self.systemFamily] + available
         self.favorites = store.all.map { SearchHit(codePoint: $0.codePoint, name: table.name(of: $0.codePoint)) }
-        self.coverage = FontCoverage.available(codePoints: 0 ... 0xFFFF, in: self.glyphFont)
-        glLog("Launch: \(table.entries.count) named characters, \(self.emojiList.count) emoji, font \(self.fontFamily) covers \(self.coverage.count) of 65536 BMP code points")
+        self.showControls = (UserDefaults.standard.object(forKey: Self.showControlsKey) as? Bool) ?? false
+        // Last of the stored properties, so the glyph font can be read for
+        // the coverage pass.
+        self.coverage = FontCoverage.available(codePoints: 0 ... 0x10FFFF, in: self.glyphFont)
+        // Direct assignment in init does not fire the observers, so the
+        // first grid build is explicit.
+        selectedGroupID = groups.first?.id
+        rebuildCells()
+        glLog("Launch: \(table.entries.count) named characters, \(table.blocks.count) blocks, " +
+              "\(self.emojiList.count) emoji, font \(self.fontFamily) covers \(self.coverage.count) " +
+              "of 1114112 code points")
     }
 
-    // MARK: - Grid data
+    // MARK: - Groups and grid data
 
-    /// What the grid shows, in order.
+    /// The groups the sidebar shows for the current mode.
+    var groups: [GlyphGroup] {
+        switch mode {
+        case .unicode:
+            return CharacterGroups.groups(kind: .unicode, table: table, showControls: showControls)
+        case .emoji:
+            return CharacterGroups.groups(kind: .emoji, table: table, emoji: emojiList,
+                                          showControls: showControls)
+        case .favorites:
+            return CharacterGroups.groups(kind: .favorites, table: table, favorites: favorites,
+                                          showControls: showControls)
+        }
+    }
+
+    /// What the grid shows, in order: the search results, or the cells of the
+    /// selected group.
     var cells: [SearchHit] {
         if !search.isEmpty {
             return CharacterIndex.search(search, in: table)
         }
-        switch mode {
-        case .unicode:
-            let base = UInt32(currentPage) * Self.unicodePageSize
-            var hits: [SearchHit] = []
-            hits.reserveCapacity(Int(Self.unicodePageSize))
-            var cp = base
-            while cp < base + Self.unicodePageSize {
-                hits.append(SearchHit(codePoint: cp, name: table.name(of: cp)))
-                cp &+= 1
-            }
-            return hits
-        case .emoji:
-            return emojiList
-        case .favorites:
-            return favorites
-        }
+        return visibleCells
     }
 
     var cellCount: Int { cells.count }
@@ -109,8 +152,35 @@ final class GlypharyModel {
         guard family != fontFamily else { return }
         fontFamily = family
         glyphFont = FontCoverage.font(family: family, size: 20)
-        coverage = FontCoverage.available(codePoints: 0 ... 0xFFFF, in: glyphFont)
-        glLog("Font: \(family), \(coverage.count) of 65536 BMP code points")
+        coverage = FontCoverage.available(codePoints: 0 ... 0x10FFFF, in: glyphFont)
+        glLog("Font: \(family), \(coverage.count) of 1114112 code points")
+    }
+
+    private func rebuildCells() {
+        guard let id = selectedGroupID,
+              let group = groups.first(where: { $0.id == id }) else {
+            visibleCells = []
+            return
+        }
+        switch mode {
+        case .unicode:
+            visibleCells = CharacterGroups.cells(for: group, table: table, showControls: showControls)
+        case .emoji:
+            // The group's cells are the covered emoji in the block, not the
+            // block's span.
+            guard let range = group.range else { visibleCells = []; return }
+            visibleCells = emojiList.filter { range.contains($0.codePoint) }
+        case .favorites:
+            if id == CharacterGroups.allFavoritesID {
+                visibleCells = favorites
+            } else if let range = group.range {
+                visibleCells = favorites
+                    .filter { range.contains($0.codePoint) }
+                    .sorted { $0.codePoint < $1.codePoint }
+            } else {
+                visibleCells = []
+            }
+        }
     }
 
     // MARK: - Actions
@@ -122,7 +192,10 @@ final class GlypharyModel {
     func toggleFavorite(_ hit: SearchHit) {
         let now = store.toggle(hit.codePoint)
         favorites = store.all.map { SearchHit(codePoint: $0.codePoint, name: table.name(of: $0.codePoint)) }
-        glLog("\(now ? "Favorited" : "Removed favorite") U+\(String(format: "%04X", hit.codePoint)) \(hit.name ?? "unassigned")")
+        if mode == .favorites {
+            rebuildCells()
+        }
+        glLog("\(now ? "Favorited" : "Removed favorite") \(CharacterIndex.label(for: hit.codePoint)) \(hit.name ?? "unassigned")")
     }
 
     func copy(_ hit: SearchHit) {
@@ -131,12 +204,17 @@ final class GlypharyModel {
         pasteboard.clearContents()
         pasteboard.setString(String(scalar), forType: .string)
         lastCopied = hit
-        glLog("Copied U+\(String(format: "%04X", hit.codePoint)) \(hit.name ?? "unassigned")")
+        glLog("Copied \(CharacterIndex.label(for: hit.codePoint)) \(hit.name ?? "unassigned")")
     }
 
-    /// The label for a character in the status line.
+    /// The label for a character in the status line and the hover help. A
+    /// control character goes by its former name (its Unicode 16.0.0 name is
+    /// the undifferentiated "<control>").
     func display(_ hit: SearchHit) -> String {
-        if hit.name == "<control>" { return "control character" }
+        if let entry = table.entry(for: hit.codePoint), entry.name == "<control>" {
+            if let alias = entry.alias { return alias }
+            return "control character"
+        }
         return hit.name ?? "unassigned"
     }
 }

@@ -8,11 +8,16 @@ struct ContentView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            grid
+            HStack(spacing: 0) {
+                groupSidebar
+                    .frame(width: 240)
+                Divider()
+                grid
+            }
             Divider()
             statusBar
         }
-        .frame(minWidth: 760, minHeight: 480)
+        .frame(minWidth: 900, minHeight: 480)
     }
 
     // MARK: - Header
@@ -29,7 +34,7 @@ struct ContentView: View {
             .frame(width: 250)
 
             if model.mode == .unicode {
-                pageControls
+                controlsToggle
             }
 
             Spacer()
@@ -44,28 +49,18 @@ struct ContentView: View {
         .padding(.vertical, 10)
     }
 
-    private var pageControls: some View {
-        HStack(spacing: 4) {
-            Button {
-                model.currentPage = max(0, model.currentPage - 1)
-            } label: {
-                Image(systemName: "chevron.left")
-            }
-            .disabled(model.currentPage == 0)
-
-            let base = UInt32(model.currentPage) * GlypharyModel.unicodePageSize
-            Text(String(format: "U+%04X \u{2013} U+%04X", base, base + 0xFFF))
-                .font(.system(size: 11, design: .monospaced))
-                .frame(width: 150)
-
-            Button {
-                model.currentPage = min(GlypharyModel.unicodePageCount - 1, model.currentPage + 1)
-            } label: {
-                Image(systemName: "chevron.right")
-            }
-            .disabled(model.currentPage == GlypharyModel.unicodePageCount - 1)
+    /// The control characters are hidden by default; the toggle reveals them
+    /// in the Unicode view. Its state is the icon: an open eye means they are
+    /// showing.
+    private var controlsToggle: some View {
+        Button {
+            model.showControls.toggle()
+        } label: {
+            Image(systemName: model.showControls ? "eye.fill" : "eye")
         }
         .buttonStyle(.borderless)
+        .foregroundStyle(model.showControls ? Color.accentColor : Color.secondary)
+        .help("Show or hide the control characters (U+0000–U+001F, U+007F, U+0080–U+009F)")
     }
 
     private var fontMenu: some View {
@@ -108,9 +103,32 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
+    // MARK: - Group sidebar
+
+    private var groupSidebar: some View {
+        List(selection: $model.selectedGroupID) {
+            ForEach(model.groups) { group in
+                HStack(spacing: 6) {
+                    Text(group.name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer()
+                    Text("\(group.count)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .tag(group.id)
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
     // MARK: - Grid
 
-    private let columns: [GridItem] = Array(repeating: GridItem(.fixed(62), spacing: 3), count: 16)
+    // As many 58–62pt columns as the pane holds; the pane width moves with
+    // the sidebar and the window.
+    private let columns = [GridItem(.adaptive(minimum: 58, maximum: 62), spacing: 3)]
 
     private var grid: some View {
         ScrollView {
@@ -164,6 +182,6 @@ struct ContentView: View {
 
     private func statusCopyText(_ hit: SearchHit) -> String {
         let name = model.display(hit)
-        return "Copied \(String(format: "U+%04X", hit.codePoint))  \(name)"
+        return "Copied \(CharacterIndex.label(for: hit.codePoint))  \(name)"
     }
 }

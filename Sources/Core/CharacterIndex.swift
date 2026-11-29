@@ -14,6 +14,14 @@ public struct SearchHit: Hashable, Sendable {
 /// Search the Unicode table by code point, by the character itself, or by name.
 public enum CharacterIndex {
 
+    /// The code point's label: `U+0041`, `U+1F600`. Above the BMP the width
+    /// grows to five hex digits.
+    public static func label(for codePoint: UInt32) -> String {
+        codePoint > 0xFFFF
+            ? String(format: "U+%05X", codePoint)
+            : String(format: "U+%04X", codePoint)
+    }
+
     /// The forms the code point is accepted in: `1F600`, `u+1F600`, `U+1f600`,
     /// `0x1F600`. Case-insensitive, one to six hex digits.
     public static func parseCodePoint(_ query: String) -> UInt32? {
@@ -29,8 +37,9 @@ public enum CharacterIndex {
 
     /// Run a search. Code point forms win first (so `A` is U+0041, not the
     /// name "A"), then the literal characters typed, then a case-insensitive
-    /// substring of the Unicode name. Results are capped and sorted by code
-    /// point.
+    /// substring of the Unicode name or its alias (the control characters'
+    /// former names: `bell` finds U+0007). Results are capped and sorted by
+    /// code point.
     public static func search(_ query: String, in table: UnicodeTable, limit: Int = 512) -> [SearchHit] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
@@ -49,7 +58,8 @@ public enum CharacterIndex {
 
         let lower = q.lowercased()
         let hits = table.entries.values
-            .filter { $0.name.lowercased().contains(lower) }
+            .filter { $0.name.lowercased().contains(lower)
+                      || ($0.alias?.lowercased().contains(lower) ?? false) }
             .sorted { $0.codePoint < $1.codePoint }
             .prefix(limit)
             .map { SearchHit(codePoint: $0.codePoint, name: $0.name) }

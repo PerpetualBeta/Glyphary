@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window = NSWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.title = "Glyphary"
-        window.setContentSize(NSSize(width: 1100, height: 700))
+        window.setContentSize(NSSize(width: 1240, height: 760))
         JorvikWindowHelper.showOnActiveSpace(window)
     }
 

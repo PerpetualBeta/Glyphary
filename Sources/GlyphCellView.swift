@@ -42,7 +42,7 @@ struct GlyphCellView: View {
                     .minimumScaleFactor(0.35)
                     .frame(height: 30)
                     .opacity(covered ? 1 : 0.25)
-                Text(String(format: "U+%04X", hit.codePoint))
+                Text(CharacterIndex.label(for: hit.codePoint))
                     .font(.system(size: 8))
                     .foregroundStyle(.secondary)
             }
